@@ -3,118 +3,296 @@
  * @brief 应用程序路径管理器实现
  *
  * 所有应用数据路径都从 appLocalDataDir() 派生，确保路径统一管理。
+ * 本文件只使用标准 C++ 和平台 API，不依赖 Qt。
  */
 
 #include "AppPathManager.h"
 
-#include <QDir>
-#include <QCoreApplication>
-#include <QStandardPaths>
+#include <cstdlib>
+#include <string>
+#include <system_error>
 
-/// 应用名称常量（唯一路径控制源）
-static const QString kAppName = QStringLiteral("April");
+#ifdef _WIN32
+    #ifndef WIN32_LEAN_AND_MEAN
+        #define WIN32_LEAN_AND_MEAN
+    #endif
+    #ifndef NOMINMAX
+        #define NOMINMAX
+    #endif
+    #include <windows.h>
+    #include <shlobj.h>
+#elif defined(__APPLE__)
+    #include <mach-o/dyld.h>
+    #include <unistd.h>
+    #include <climits>
+#else
+    #include <unistd.h>
+    #include <climits>
+#endif
 
-/**
- * @brief 获取应用程序本地数据根目录（唯一路径控制源）
- *
- * 所有应用数据（配置、日志、崩溃dump）都从这个目录派生。
- *
- * Windows: C:/Users/<user>/AppData/Local/April/
- * macOS:   ~/Library/Application Support/April/
- * Linux:   ~/.local/share/April/
- */
-QString AppPathManager::appLocalDataDir()
+namespace
+{
+    constexpr const char* kAppName = "April";
+#ifndef _WIN32
+    constexpr const char* kDataDirOverrideEnv = "APR_APP_DATA_DIR";
+#endif
+
+    std::filesystem::path executablePath()
+    {
+#ifdef _WIN32
+        std::wstring buffer(32768, L'\0');
+        const DWORD length = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+        if (length == 0 || length >= buffer.size())
+        {
+            return {};
+        }
+        buffer.resize(length);
+        return std::filesystem::path(buffer);
+#elif defined(__APPLE__)
+        uint32_t size = 0;
+        _NSGetExecutablePath(nullptr, &size);
+        if (size == 0)
+        {
+            return {};
+        }
+
+        std::string buffer(size, '\0');
+        if (_NSGetExecutablePath(buffer.data(), &size) != 0)
+        {
+            return {};
+        }
+        buffer.resize(size);
+        if (!buffer.empty() && buffer.back() == '\0')
+        {
+            buffer.pop_back();
+        }
+
+        std::error_code ec;
+        const std::filesystem::path canonical = std::filesystem::canonical(buffer, ec);
+        return ec ? std::filesystem::path(buffer) : canonical;
+#else
+        std::error_code ec;
+        const std::filesystem::path procExe = "/proc/self/exe";
+        std::filesystem::path resolved = std::filesystem::read_symlink(procExe, ec);
+        if (!ec && !resolved.empty())
+        {
+            return resolved;
+        }
+
+        char buffer[PATH_MAX + 1] = {};
+        const ssize_t length = readlink(procExe.c_str(), buffer, PATH_MAX);
+        if (length > 0)
+        {
+            return std::filesystem::path(std::string(buffer, static_cast<size_t>(length)));
+        }
+        return {};
+#endif
+    }
+
+    std::filesystem::path executableDir()
+    {
+        const std::filesystem::path exe = executablePath();
+        return exe.empty() ? std::filesystem::path() : exe.parent_path();
+    }
+
+    std::filesystem::path temporaryDir()
+    {
+#ifdef _WIN32
+        std::wstring buffer(32768, L'\0');
+        const DWORD length = GetTempPathW(static_cast<DWORD>(buffer.size()), buffer.data());
+        if (length > 0 && length < buffer.size())
+        {
+            buffer.resize(length);
+            return std::filesystem::path(buffer);
+        }
+#endif
+
+        if (const char* temp = std::getenv("TMPDIR"))
+        {
+            if (*temp != '\0')
+            {
+                return std::filesystem::path(temp);
+            }
+        }
+        if (const char* temp = std::getenv("TMP"))
+        {
+            if (*temp != '\0')
+            {
+                return std::filesystem::path(temp);
+            }
+        }
+        if (const char* temp = std::getenv("TEMP"))
+        {
+            if (*temp != '\0')
+            {
+                return std::filesystem::path(temp);
+            }
+        }
+        std::error_code ec;
+        const std::filesystem::path systemTemp = std::filesystem::temp_directory_path(ec);
+        return ec ? std::filesystem::path() : systemTemp;
+    }
+
+#ifndef _WIN32
+    std::filesystem::path homeDir()
+    {
+        if (const char* home = std::getenv("HOME"))
+        {
+            if (*home != '\0')
+            {
+                return std::filesystem::path(home);
+            }
+        }
+        return {};
+    }
+#endif
+
+    std::filesystem::path defaultLocalDataDir()
+    {
+#ifdef _WIN32
+        // Qt 的 GenericDataLocation 在 Windows 指向 LocalAppData。
+        wchar_t* localAppData = nullptr;
+        if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &localAppData)) &&
+            localAppData != nullptr)
+        {
+            std::filesystem::path result(localAppData);
+            CoTaskMemFree(localAppData);
+            return result / kAppName;
+        }
+        if (localAppData != nullptr)
+        {
+            CoTaskMemFree(localAppData);
+        }
+#else
+#ifdef __APPLE__
+        const std::filesystem::path home = homeDir();
+        if (!home.empty())
+        {
+            return home / "Library" / "Application Support" / kAppName;
+        }
+#else
+        // 与原 QStandardPaths::AppLocalDataLocation 的最终裁剪结果保持一致：
+        // 优先 XDG_DATA_HOME，否则 ~/.local/share，最后再追加统一的 April。
+        if (const char* xdgDataHome = std::getenv("XDG_DATA_HOME"))
+        {
+            if (*xdgDataHome != '\0')
+            {
+                return std::filesystem::path(xdgDataHome) / kAppName;
+            }
+        }
+
+        const std::filesystem::path home = homeDir();
+        if (!home.empty())
+        {
+            return home / ".local" / "share" / kAppName;
+        }
+#endif
+#endif
+
+        const std::filesystem::path appDir = executableDir();
+        if (!appDir.empty())
+        {
+            return appDir / kAppName;
+        }
+        return {};
+    }
+
+    std::filesystem::path child(const std::filesystem::path& parent, const char* name)
+    {
+        return parent.empty() ? std::filesystem::path() : parent / name;
+    }
+}  // namespace
+
+std::filesystem::path AppPathManager::appLocalDataDir()
 {
 #ifdef _WIN32
-    const QString baseDir = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
-    if (baseDir.isEmpty())
+    // 宽字符优先，避免中文路径经 getenv 的 ANSI 编码转换后损坏。
+    const DWORD length = GetEnvironmentVariableW(L"APR_APP_DATA_DIR", nullptr, 0);
+    if (length > 0)
     {
-        return QCoreApplication::applicationDirPath() + QStringLiteral("/") + kAppName;
+        std::wstring buffer(length, L'\0');
+        const DWORD written = GetEnvironmentVariableW(L"APR_APP_DATA_DIR", buffer.data(), length);
+        if (written > 0 && written < length)
+        {
+            buffer.resize(written);
+            return std::filesystem::path(buffer);
+        }
     }
-    return baseDir + QStringLiteral("/") + kAppName;
 #else
-    const QString baseDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
-    if (baseDir.isEmpty())
+    if (const char* overrideDir = std::getenv(kDataDirOverrideEnv))
     {
-        return QCoreApplication::applicationDirPath() + QStringLiteral("/") + kAppName;
+        if (*overrideDir != '\0')
+        {
+            return std::filesystem::path(overrideDir);
+        }
     }
-    // 移除 Qt 默认添加的组织名/应用名后缀，只保留基础路径
-    QString result = baseDir;
-    if (result.endsWith(QStringLiteral("/") + kAppName))
-    {
-        result.chop(kAppName.length() + 1);
-    }
-    const QString orgName = QCoreApplication::organizationName();
-    if (result.endsWith(QStringLiteral("/") + orgName))
-    {
-        result.chop(orgName.length() + 1);
-    }
-    return result + QStringLiteral("/") + kAppName;
 #endif
+
+    return defaultLocalDataDir();
 }
 
-QString AppPathManager::configDir()
+std::filesystem::path AppPathManager::configDir()
 {
-    return appLocalDataDir() + QStringLiteral("/config");
+    return child(appLocalDataDir(), "config");
 }
 
-QString AppPathManager::resourcesDir()
+std::filesystem::path AppPathManager::resourcesDir()
 {
-    return QCoreApplication::applicationDirPath() + QStringLiteral("/resources");
+    return child(appRootDir(), "resources");
 }
 
-QString AppPathManager::pluginsDir()
+std::filesystem::path AppPathManager::pluginsDir()
 {
-    return QCoreApplication::applicationDirPath() + QStringLiteral("/plugins");
+    return child(appRootDir(), "plugins");
 }
 
-QString AppPathManager::tempDir()
+std::filesystem::path AppPathManager::tempDir()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+    return temporaryDir();
 }
 
-QString AppPathManager::appExecutablePath()
+std::filesystem::path AppPathManager::appExecutablePath()
 {
-    return QCoreApplication::applicationFilePath();
+    return executablePath();
 }
 
-QString AppPathManager::appRootDir()
+std::filesystem::path AppPathManager::appRootDir()
 {
-    return QCoreApplication::applicationDirPath();
+    return executableDir();
 }
 
-QString AppPathManager::crashDumpsDir()
+std::filesystem::path AppPathManager::crashDumpsDir()
 {
-    return appLocalDataDir() + QStringLiteral("/crashes");
+    return child(appLocalDataDir(), "crashes");
 }
 
-QString AppPathManager::logsDir()
+std::filesystem::path AppPathManager::logsDir()
 {
-    return appLocalDataDir() + QStringLiteral("/logs");
+    return child(appLocalDataDir(), "logs");
 }
 
-QString AppPathManager::dataDir()
+std::filesystem::path AppPathManager::dataDir()
 {
-    return appLocalDataDir() + QStringLiteral("/data");
+    return child(appLocalDataDir(), "data");
 }
 
 // 业务数据（Engine/Persistence）与设置（UI/Common 的 SettingsService）共用同一个库文件，路径只在这里定义一处。
-QString AppPathManager::databasePath()
+std::filesystem::path AppPathManager::databasePath()
 {
-    return dataDir() + QStringLiteral("/cad_database.sqlite");
+    return child(dataDir(), "cad_database.sqlite");
 }
 
-QString AppPathManager::safetyConfigPath()
+std::filesystem::path AppPathManager::safetyConfigPath()
 {
-    return configDir() + QStringLiteral("/safety_users.conf");
+    return child(configDir(), "safety_users.conf");
 }
 
-QString AppPathManager::materialDatabasePath()
+std::filesystem::path AppPathManager::materialDatabasePath()
 {
-    return configDir() + QStringLiteral("/materials.json");
+    return child(configDir(), "materials.json");
 }
 
-QString AppPathManager::cacheDir()
+std::filesystem::path AppPathManager::cacheDir()
 {
-    return appLocalDataDir() + QStringLiteral("/cache");
+    return child(appLocalDataDir(), "cache");
 }

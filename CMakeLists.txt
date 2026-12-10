@@ -13,7 +13,7 @@
 #        ../CMake/StandaloneInit.cmake —— APR_ROOT、编译选项、GTest 查找、兄弟模块拉入
 #      与 FileIO / Log / License / Nesting 的独立入口保持同一套写法。
 #
-#   2) Utility 是全仓最底层的叶子模块（只依赖 BS::thread_pool / Threads / Qt Core），
+#   2) Utility 是全仓最底层的叶子模块（只依赖 BS::thread_pool / Threads 和少量系统 API），
 #      没有兄弟 DLL 需要拉入，可脱离主程序单独编译。
 #
 #   3) 测试由内层 Utility/Utility/CMakeLists.txt 在 BUILD_TESTS=ON 时挂载，
@@ -26,6 +26,12 @@
 #   cmake -S Utility -B Utility/build -DBUILD_TESTS=OFF   # 只编库、不编测试
 #   cmake -S Utility -B Utility/build -DBUILD_UTILITY_EXAMPLE=OFF # 不编示例
 # ============================================================================
+
+# Utility 不依赖 Qt；独立构建允许在未安装 Qt 的环境中配置。
+# 主产品构建仍由根 Config.cmake 保持原有的 Qt 必需检查。
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND NOT DEFINED APR_ALLOW_MISSING_QT)
+    set(APR_ALLOW_MISSING_QT ON)
+endif()
 
 include(${CMAKE_CURRENT_LIST_DIR}/../Config.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../CMake/StandaloneInit.cmake)

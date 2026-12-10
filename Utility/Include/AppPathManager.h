@@ -1,6 +1,7 @@
 #pragma once
 
-#include <QString>
+#include <filesystem>
+
 #include "UtilityAPI.h"
 
 /**
@@ -8,6 +9,7 @@
  * @brief 应用程序路径管理器定义
  *
  * 定义了应用程序路径管理类，负责管理配置文件、资源文件、插件等路径。
+ * 所有路径均使用标准文件系统类型，不依赖 Qt。
  */
 
 class UTILITY_API AppPathManager
@@ -17,32 +19,32 @@ public:
     /// Windows: C:/Users/<user>/AppData/Local/April/
     /// macOS:   ~/Library/Application Support/April/
     /// Linux:   ~/.local/share/April/
-    static QString appLocalDataDir();
+    static std::filesystem::path appLocalDataDir();
 
-    static QString configDir();
+    static std::filesystem::path configDir();
 
-    static QString resourcesDir();
+    static std::filesystem::path resourcesDir();
 
-    static QString pluginsDir();
+    static std::filesystem::path pluginsDir();
 
-    static QString tempDir();
+    static std::filesystem::path tempDir();
 
-    static QString appExecutablePath();
+    static std::filesystem::path appExecutablePath();
 
-    static QString appRootDir();
+    static std::filesystem::path appRootDir();
 
-    static QString crashDumpsDir();
+    static std::filesystem::path crashDumpsDir();
 
-    static QString logsDir();
+    static std::filesystem::path logsDir();
 
-    static QString dataDir();
+    static std::filesystem::path dataDir();
 
     /// 主数据库文件路径。唯一来源：AppInitializer（业务库）与 SettingsService（设置库）都从这里取路径。
-    static QString databasePath();
+    static std::filesystem::path databasePath();
 
-    static QString safetyConfigPath();
+    static std::filesystem::path safetyConfigPath();
 
-    static QString materialDatabasePath();
+    static std::filesystem::path materialDatabasePath();
 
-    static QString cacheDir();
+    static std::filesystem::path cacheDir();
 };

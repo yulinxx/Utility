@@ -27,13 +27,13 @@ int main()
 
     // ---- 2. AppPathManager：应用路径 -------------------------------------
     std::cout << "appLocalDataDir : "
-              << AppPathManager::appLocalDataDir().toStdString() << std::endl;
+              << Ut::FileUtils::pathToUtf8(AppPathManager::appLocalDataDir()) << std::endl;
     std::cout << "configDir       : "
-              << AppPathManager::configDir().toStdString() << std::endl;
+              << Ut::FileUtils::pathToUtf8(AppPathManager::configDir()) << std::endl;
     std::cout << "tempDir         : "
-              << AppPathManager::tempDir().toStdString() << std::endl;
+              << Ut::FileUtils::pathToUtf8(AppPathManager::tempDir()) << std::endl;
     std::cout << "appRootDir      : "
-              << AppPathManager::appRootDir().toStdString() << std::endl;
+              << Ut::FileUtils::pathToUtf8(AppPathManager::appRootDir()) << std::endl;
 
     return 0;
 }

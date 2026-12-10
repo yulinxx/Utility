@@ -61,8 +61,8 @@ apr_add_shared_library(${LIB_NAME}
         ${BSHOSHANY_THREAD_POOL_INCLUDE_DIRS}
     PRIVATE_LINK_LIBRARIES
         Threads::Threads
-    PUBLIC_QT_COMPONENTS
-        Core
+        $<$<PLATFORM_ID:Windows>:shell32>
+        $<$<PLATFORM_ID:Windows>:ole32>
 )
 
 # UTILITY_EXTERN_TEMPLATES：仅暴露给消费者，prevent implicit instantiation
