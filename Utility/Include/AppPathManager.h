@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <vector>
 
 #include "UtilityAPI.h"
 
@@ -23,8 +24,13 @@ public:
 
     static std::filesystem::path configDir();
 
+    /// 只读运行期数据根目录候选，按开发布局到标准安装布局排序。
+    static std::vector<std::filesystem::path> runtimeDataDirs();
+
+    /// 返回实际存在的 resources 目录；都不存在时返回开发布局默认值。
     static std::filesystem::path resourcesDir();
 
+    /// 返回实际存在的插件目录；都不存在时返回开发布局默认值。
     static std::filesystem::path pluginsDir();
 
     static std::filesystem::path tempDir();

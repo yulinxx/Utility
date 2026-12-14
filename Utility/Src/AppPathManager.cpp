@@ -8,6 +8,7 @@
 
 #include "AppPathManager.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <string>
 #include <system_error>
@@ -236,14 +237,66 @@ std::filesystem::path AppPathManager::configDir()
     return child(appLocalDataDir(), "config");
 }
 
+std::vector<std::filesystem::path> AppPathManager::runtimeDataDirs()
+{
+    const std::filesystem::path appDir = executableDir();
+    std::vector<std::filesystem::path> roots;
+    if (appDir.empty())
+        return roots;
+
+    roots.push_back(appDir);
+#ifdef __APPLE__
+    roots.push_back((appDir / "../Resources").lexically_normal());
+    roots.push_back((appDir / "../Resources/share/april").lexically_normal());
+#elif !defined(_WIN32)
+    roots.push_back((appDir / "../share/april").lexically_normal());
+#endif
+
+    std::error_code ec;
+    std::vector<std::filesystem::path> uniqueRoots;
+    for (const auto& root : roots)
+    {
+        const auto normalized = root.lexically_normal();
+        if (std::find(uniqueRoots.begin(), uniqueRoots.end(), normalized) == uniqueRoots.end())
+            uniqueRoots.push_back(normalized);
+    }
+    return uniqueRoots;
+}
+
 std::filesystem::path AppPathManager::resourcesDir()
 {
-    return child(appRootDir(), "resources");
+    const auto roots = runtimeDataDirs();
+    for (const auto& root : roots)
+    {
+        const auto candidate = root / "resources";
+        std::error_code ec;
+        if (std::filesystem::is_directory(candidate, ec))
+            return candidate;
+    }
+    return roots.empty() ? std::filesystem::path() : roots.front() / "resources";
 }
 
 std::filesystem::path AppPathManager::pluginsDir()
 {
-    return child(appRootDir(), "plugins");
+    const std::filesystem::path appDir = executableDir();
+    std::vector<std::filesystem::path> candidates;
+    if (!appDir.empty())
+    {
+        candidates.push_back(appDir / "plugins");
+#ifdef __APPLE__
+        candidates.push_back((appDir / "../PlugIns").lexically_normal());
+#else
+        candidates.push_back((appDir / "../lib/plugins").lexically_normal());
+#endif
+    }
+
+    for (const auto& candidate : candidates)
+    {
+        std::error_code ec;
+        if (std::filesystem::is_directory(candidate, ec))
+            return candidate;
+    }
+    return candidates.empty() ? std::filesystem::path() : candidates.front();
 }
 
 std::filesystem::path AppPathManager::tempDir()
